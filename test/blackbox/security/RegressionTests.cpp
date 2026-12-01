@@ -37,6 +37,69 @@ protected:
         root_.reset();
     }
 
+    /*
+     * Creates a client on the CED middleware with a participant and, under it,
+     * a topic named 'topic_name' and a subscriber.
+     */
+    void create_ced_subscriber_tree(
+            const std::string& topic_name,
+            std::shared_ptr<ProxyClient>& client)
+    {
+        dds::xrce::AGENT_Representation agent_representation;
+        dds::xrce::CLIENT_Representation client_representation;
+        client_representation.xrce_cookie(dds::xrce::XRCE_COOKIE);
+        client_representation.xrce_version(dds::xrce::XRCE_VERSION);
+        client_representation.xrce_vendor_id(vendor_id_);
+        client_representation.client_key(client_key_);
+        client_representation.session_id(0x00);
+        client_representation.mtu(512);
+        dds::xrce::ResultStatus response = root_.create_client(
+            client_representation,
+            agent_representation,
+            Middleware::Kind::CED);
+        ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+        client = root_.get_client(client_representation.client_key());
+        ASSERT_NE(nullptr, client);
+
+        dds::xrce::ObjectVariant object_variant;
+
+        dds::xrce::OBJK_PARTICIPANT_Representation participant_representation;
+        participant_representation.domain_id(0);
+        participant_representation.representation().object_reference("participant");
+        object_variant.participant(participant_representation);
+        response = client->create_object(ced_creation_mode_, ced_participant_id_, object_variant);
+        ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+
+        dds::xrce::OBJK_TOPIC_Representation topic_representation;
+        topic_representation.participant_id(ced_participant_id_);
+        topic_representation.representation().object_reference(topic_name);
+        object_variant.topic(topic_representation);
+        response = client->create_object(ced_creation_mode_, ced_topic_id_, object_variant);
+        ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+
+        dds::xrce::OBJK_SUBSCRIBER_Representation subscriber_representation;
+        subscriber_representation.participant_id(ced_participant_id_);
+        subscriber_representation.representation().string_representation("");
+        object_variant.subscriber(subscriber_representation);
+        response = client->create_object(ced_creation_mode_, ced_subscriber_id_, object_variant);
+        ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+    }
+
+    /*
+     * Creates a datareader for 'topic_name' under the subscriber of create_ced_subscriber_tree().
+     */
+    dds::xrce::ResultStatus create_ced_datareader(
+            const std::shared_ptr<ProxyClient>& client,
+            const std::string& topic_name)
+    {
+        dds::xrce::ObjectVariant object_variant;
+        dds::xrce::DATAREADER_Representation datareader_representation;
+        datareader_representation.subscriber_id(ced_subscriber_id_);
+        datareader_representation.representation().object_reference(topic_name + "__dr");
+        object_variant.data_reader(datareader_representation);
+        return client->create_object(ced_creation_mode_, ced_datareader_id_, object_variant);
+    }
+
     dds::xrce::CLIENT_Representation generate_client_representation() const
     {
         dds::xrce::CLIENT_Representation client_representation;
@@ -52,6 +115,18 @@ protected:
     eprosima::uxr::Root root_;
     const dds::xrce::ClientKey client_key_      = {{0xF1, 0xF2, 0xF3, 0xF4}};
     const dds::xrce::XrceVendorId vendor_id_    = {{0x00, 0x01}};
+
+    const dds::xrce::CreationMode ced_creation_mode_ = []()
+            {
+                dds::xrce::CreationMode creation_mode;
+                creation_mode.reuse(false);
+                creation_mode.replace(true);
+                return creation_mode;
+            }();
+    const dds::xrce::ObjectPrefix ced_participant_id_  = {{0x00, 0x11}};
+    const dds::xrce::ObjectPrefix ced_topic_id_        = {{0x00, 0x12}};
+    const dds::xrce::ObjectPrefix ced_subscriber_id_   = {{0x00, 0x14}};
+    const dds::xrce::ObjectPrefix ced_datareader_id_   = {{0x00, 0x16}};
 };
 
 TEST_F(RegressionTests, CreateClientRejectsInvalidHardLivelinessProperty)
@@ -153,6 +228,50 @@ TEST_F(RegressionTests, DeleteClientReleasesProxyAndParticipant)
 
     // Ensure that the participant is released when the client is deleted.
     EXPECT_TRUE(participant.expired());
+}
+
+/*
+ * Replacing a participant (CREATE with REPLACE) removes only the participant object, its
+ * subscriber remains. Creating a datareader under that subscriber must not access the
+ * participant that was replaced.
+ */
+TEST_F(RegressionTests, CedSubscriberOutlivesReplacedParticipant)
+{
+    const std::string topic_name = "ced_replaced_participant_topic";
+    std::shared_ptr<ProxyClient> client;
+    ASSERT_NO_FATAL_FAILURE(create_ced_subscriber_tree(topic_name, client));
+
+    /* Replace the participant. */
+    dds::xrce::ObjectVariant object_variant;
+    dds::xrce::OBJK_PARTICIPANT_Representation participant_representation;
+    participant_representation.domain_id(0);
+    participant_representation.representation().object_reference("participant");
+    object_variant.participant(participant_representation);
+    dds::xrce::ResultStatus response = client->create_object(ced_creation_mode_, ced_participant_id_, object_variant);
+    ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+
+    /* Create a datareader under the remaining subscriber. */
+    response = create_ced_datareader(client, topic_name);
+    EXPECT_EQ(dds::xrce::STATUS_OK, response.status());
+}
+
+/*
+ * Deleting a participant removes only the participant object, its subscriber remains.
+ * Creating a datareader under that subscriber must not access the deleted participant.
+ */
+TEST_F(RegressionTests, CedSubscriberOutlivesDeletedParticipant)
+{
+    const std::string topic_name = "ced_deleted_participant_topic";
+    std::shared_ptr<ProxyClient> client;
+    ASSERT_NO_FATAL_FAILURE(create_ced_subscriber_tree(topic_name, client));
+
+    /* Delete the participant. */
+    dds::xrce::ResultStatus response = client->delete_object(ced_participant_id_);
+    ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+
+    /* Create a datareader under the remaining subscriber. */
+    response = create_ced_datareader(client, topic_name);
+    EXPECT_EQ(dds::xrce::STATUS_OK, response.status());
 }
 
 } // namespace testing
