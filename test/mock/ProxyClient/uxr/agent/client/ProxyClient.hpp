@@ -48,6 +48,12 @@ public:
     ProxyClient& operator =(
             const ProxyClient&) = delete;
 
+    static bool ParseProperties(
+            const std::unordered_map<std::string, std::string>& /*properties*/)
+    {
+        return true;
+    }
+
     MOCK_METHOD0(get_session_id, dds::xrce::SessionId());
     MOCK_METHOD0(session, Session & ());
 

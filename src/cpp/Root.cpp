@@ -120,26 +120,38 @@ dds::xrce::ResultStatus Root::create_client(
                     }
                 }
 
-                std::shared_ptr<ProxyClient> new_client = std::make_shared<ProxyClient>(
-                    client_representation,
-                    middleware_kind,
-                    std::move(client_properties));
-                if (clients_.emplace(client_key, std::move(new_client)).second)
+                if (!ProxyClient::ParseProperties(client_properties))
                 {
+                    result_status.status(dds::xrce::STATUS_ERR_INVALID_DATA);
+
                     UXR_AGENT_LOG_INFO(
-                        UXR_DECORATE_GREEN("create"),
-                        UXR_CREATE_SESSION_PATTERN,
-                        conversion::clientkey_to_raw(client_key),
-                        session_id);
+                        UXR_DECORATE_RED("invalid properties"),
+                        UXR_CLIENT_KEY_PATTERN,
+                        conversion::clientkey_to_raw(client_representation.client_key()));
                 }
                 else
                 {
-                    result_status.status(dds::xrce::STATUS_ERR_RESOURCES);
+                    std::shared_ptr<ProxyClient> new_client = std::make_shared<ProxyClient>(
+                        client_representation,
+                        middleware_kind,
+                        std::move(client_properties));
+                    if (clients_.emplace(client_key, std::move(new_client)).second)
+                    {
+                        UXR_AGENT_LOG_INFO(
+                            UXR_DECORATE_GREEN("create"),
+                            UXR_CREATE_SESSION_PATTERN,
+                            conversion::clientkey_to_raw(client_key),
+                            session_id);
+                    }
+                    else
+                    {
+                        result_status.status(dds::xrce::STATUS_ERR_RESOURCES);
 
-                    UXR_AGENT_LOG_INFO(
-                        UXR_DECORATE_RED("resources error"),
-                        UXR_CLIENT_KEY_PATTERN,
-                        conversion::clientkey_to_raw(client_representation.client_key()));
+                        UXR_AGENT_LOG_INFO(
+                            UXR_DECORATE_RED("resources error"),
+                            UXR_CLIENT_KEY_PATTERN,
+                            conversion::clientkey_to_raw(client_representation.client_key()));
+                    }
                 }
             }
             else

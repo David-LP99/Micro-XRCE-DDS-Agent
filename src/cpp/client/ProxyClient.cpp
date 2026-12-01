@@ -85,6 +85,40 @@ ProxyClient::ProxyClient(
     }
 }
 
+bool ProxyClient::ParseProperties(
+        const std::unordered_map<std::string, std::string>& properties)
+{
+#ifdef UAGENT_FAST_PROFILE
+    /* 'uxr_sm': shared memory (intraprocess), "0" or "1". */
+    auto it_sm = properties.find("uxr_sm");
+    if ((properties.end() != it_sm) && ("0" != it_sm->second) && ("1" != it_sm->second))
+    {
+        return false;
+    }
+#endif // ifdef UAGENT_FAST_PROFILE
+
+    /* 'uxr_hl': hard liveliness check timeout, a non-negative number of milliseconds. */
+    auto it_hl = properties.find("uxr_hl");
+    if (properties.end() != it_hl)
+    {
+        try
+        {
+            size_t parsed = 0;
+            int timeout = std::stoi(it_hl->second, &parsed);
+            if ((it_hl->second.size() != parsed) || (timeout < 0))
+            {
+                return false;
+            }
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 dds::xrce::ResultStatus ProxyClient::create_object(
         const dds::xrce::CreationMode& creation_mode,
         const dds::xrce::ObjectPrefix& objectid_prefix,
