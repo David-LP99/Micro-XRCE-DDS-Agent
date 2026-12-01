@@ -78,3 +78,7 @@ set_target_properties(${TEST_NAME} PROPERTIES
     CXX_STANDARD_REQUIRED
         YES
     )
+
+file(COPY ${PROJECT_SOURCE_DIR}/test/agent.refs
+    DESTINATION ${CMAKE_CURRENT_BINARY_DIR}
+    )

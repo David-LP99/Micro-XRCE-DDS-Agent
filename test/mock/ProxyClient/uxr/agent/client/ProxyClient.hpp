@@ -31,9 +31,10 @@ class ProxyClient
 public:
 
     explicit ProxyClient(
-            const dds::xrce::CLIENT_Representation& /*representation*/,
+            const dds::xrce::CLIENT_Representation& representation,
             Middleware::Kind /*middleware_kind*/,
             std::unordered_map<std::string, std::string>&& properties = {})
+        : representation_(representation)
     {
     }
 
@@ -54,13 +55,17 @@ public:
         return true;
     }
 
-    MOCK_METHOD0(get_session_id, dds::xrce::SessionId());
-    MOCK_METHOD0(session, Session & ());
-
-    void release()
+    dds::xrce::SessionId get_session_id() const
     {
+        return representation_.session_id();
     }
 
+    MOCK_METHOD0(session, Session & ());
+    MOCK_METHOD0(release, void());
+
+private:
+
+    const dds::xrce::CLIENT_Representation representation_;
 };
 
 } // namespace uxr
