@@ -159,6 +159,12 @@ dds::xrce::ResultStatus Root::create_client(
                 std::shared_ptr<ProxyClient> client = clients_.at(client_key);
                 if (session_id != client->get_session_id())
                 {
+                    // Release the previous client's objects before replacing it, each
+                    // object holds a shared_ptr back-reference to its ProxyClient, so
+                    // replacing the client without release() leaves a reference that
+                    // is never freed.
+                    // delete_client() and reset() already call release() before erasing.
+                    client->release();
                     it->second = std::make_shared<ProxyClient>(
                         client_representation,
                         middleware_kind);
