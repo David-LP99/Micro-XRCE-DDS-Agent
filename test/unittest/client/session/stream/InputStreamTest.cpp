@@ -331,6 +331,35 @@ TEST_F(ReliableInputStreamTest, ResetDiscardsFragments)
     ASSERT_FALSE(reliable_stream_.pop_fragment_message(input_message));
 }
 
+TEST_F(ReliableInputStreamTest, FragmentWithoutPayloadIsDiscarded)
+{
+    /* A FRAGMENT submessage that declares 65535 bytes of payload but carries none. */
+    uint8_t forged_buf[] = {
+        0x81, 0x80, 0x00, 0x00,
+        dds::xrce::FRAGMENT, dds::xrce::FLAG_LITTLE_ENDIANNESS, 0xFF, 0xFF
+    };
+    InputMessagePtr forged_fragment(new InputMessage(forged_buf, sizeof(forged_buf)));
+    ASSERT_TRUE(forged_fragment->prepare_next_submessage());
+    reliable_stream_.push_fragment(forged_fragment);
+
+    /* A valid last FRAGMENT submessage with 4 bytes of payload. */
+    uint8_t last_buf[] = {
+        0x81, 0x80, 0x01, 0x00,
+        dds::xrce::FRAGMENT, dds::xrce::FLAG_LITTLE_ENDIANNESS | dds::xrce::FLAG_LAST_FRAGMENT, 0x04, 0x00,
+        0xBB, 0xBB, 0xBB, 0xBB
+    };
+    InputMessagePtr last_fragment(new InputMessage(last_buf, sizeof(last_buf)));
+    ASSERT_TRUE(last_fragment->prepare_next_submessage());
+    reliable_stream_.push_fragment(last_fragment);
+
+    /* The reassembled message holds the bytes that were received only. */
+    InputMessagePtr input_message;
+    ASSERT_TRUE(reliable_stream_.pop_fragment_message(input_message));
+    const uint8_t expected[] = {0x81, 0x80, 0x01, 0x00, 0xBB, 0xBB, 0xBB, 0xBB};
+    ASSERT_EQ(input_message->get_len(), sizeof(expected));
+    ASSERT_EQ(0, memcmp(input_message->get_buf(), expected, sizeof(expected)));
+}
+
 TEST_F(ReliableInputStreamTest, BorderCases)
 {
     uint8_t buf[128] = {0};
