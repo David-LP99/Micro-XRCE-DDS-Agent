@@ -397,6 +397,12 @@ inline void ReliableInputStream::reset()
 inline void ReliableInputStream::push_fragment(
         InputMessagePtr& message)
 {
+    /* Discard the fragment if it carries less payload than it declares. */
+    if (!message->has_complete_submessage())
+    {
+        return;
+    }
+
     std::lock_guard<std::mutex> lock(mtx_);
 
     /* Add header in case. */
