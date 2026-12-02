@@ -416,6 +416,14 @@ inline void ReliableInputStream::push_fragment(
     /* Append fragment. */
     size_t position = fragment_msg_.size();
     size_t fragment_size = message->get_subheader().submessage_length();
+
+    /* Discard the message being reassembled, and the fragment, if the fragment exceeds the maximum size. */
+    if (MAX_FRAGMENTED_MESSAGE_SIZE < position + fragment_size)
+    {
+        fragment_msg_.clear();
+        return;
+    }
+
     fragment_msg_.resize(position + fragment_size);
     message->get_raw_payload(fragment_msg_.data() + position, fragment_size);
 
