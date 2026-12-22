@@ -15,6 +15,7 @@
 #include <uxr/agent/Root.hpp>
 #include <uxr/agent/utils/Conversion.hpp>
 #include <uxr/agent/client/ProxyClient.hpp>
+#include <uxr/agent/replier/Replier.hpp>
 
 #include <gtest/gtest.h>
 
@@ -432,6 +433,48 @@ TEST_F(RegressionTests, ReconnectWithNewSessionReleasesPreviousClient)
     // ...and the previous one is gone, together with its participant.
     EXPECT_TRUE(previous_proxy.expired());
     EXPECT_TRUE(participant.expired());
+}
+
+/*
+ * The data of a WRITE_DATA to a replier starts with a 24-byte SampleIdentity. Shorter data must be
+ * rejected without throwing.
+ */
+TEST_F(RegressionTests, ReplierRejectsReplyWithoutSampleIdentity)
+{
+    dds::xrce::AGENT_Representation agent_representation;
+    auto response = root_.create_client(
+        generate_client_representation(), agent_representation, Middleware::Kind::FASTDDS);
+    ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+    std::shared_ptr<ProxyClient> client = root_.get_client(client_key_);
+    ASSERT_NE(nullptr, client);
+
+    dds::xrce::ObjectVariant object;
+    dds::xrce::OBJK_PARTICIPANT_Representation participant_representation;
+    participant_representation.domain_id(0);
+    participant_representation.representation().object_reference("default_xrce_participant");
+    object.participant(participant_representation);
+    response = client->create_object(dds::xrce::CreationMode{}, conversion::raw_to_objectprefix(0), object);
+    ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+
+    dds::xrce::REPLIER_Representation replier_representation;
+    replier_representation.participant_id(conversion::raw_to_objectprefix(0));
+    replier_representation.representation().object_reference("shapetype_replier");
+    object.replier(replier_representation);
+    response = client->create_object(dds::xrce::CreationMode{}, conversion::raw_to_objectprefix(1), object);
+    ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+
+    std::shared_ptr<Replier> replier = std::dynamic_pointer_cast<Replier>(
+        client->get_object(conversion::raw_to_objectid(1, dds::xrce::OBJK_REPLIER)));
+    ASSERT_NE(nullptr, replier);
+
+    for (size_t size = 0; size <= 24; ++size)
+    {
+        dds::xrce::WRITE_DATA_Payload_Data write_data;
+        write_data.data().resize(size);
+        bool written = false;
+        EXPECT_NO_THROW(written = replier->write(write_data)) << "throws with size = " << std::to_string(size);
+        EXPECT_EQ(24 == size, written);
+    }
 }
 
 } // namespace testing
