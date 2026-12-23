@@ -93,6 +93,8 @@ Requester::Requester(
 
 Requester::~Requester()
 {
+    // Stop the read thread before deleting the DDS entity it waits on.
+    reader_.stop_reading();
     proxy_client_->get_middleware().delete_requester(get_raw_id());
 }
 

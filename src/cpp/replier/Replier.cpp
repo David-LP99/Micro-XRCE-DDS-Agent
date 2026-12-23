@@ -91,6 +91,8 @@ Replier::Replier(
 
 Replier::~Replier()
 {
+    // Stop the read thread before deleting the DDS entity it waits on.
+    reader_.stop_reading();
     proxy_client_->get_middleware().delete_replier(get_raw_id());
 }
 
