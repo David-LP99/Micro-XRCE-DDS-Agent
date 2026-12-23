@@ -41,12 +41,15 @@ set(SRCS
 
 add_executable(${TEST_NAME} ${SRCS})
 
+# Some tests reproduce deadlocks: fail them after 90 s instead of CTest's default 1500 s.
 add_gtest(${TEST_NAME}
     SOURCES
         ${SRCS}
     DEPENDENCIES
         fastdds
         fastcdr
+    TIMEOUT
+        90
     )
 
 target_include_directories(${TEST_NAME}

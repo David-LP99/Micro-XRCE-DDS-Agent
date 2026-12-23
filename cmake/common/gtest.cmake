@@ -78,8 +78,9 @@ endmacro()
 
 macro(add_gtest test)
     # Parse arguments
+    set(oneValueArgs TIMEOUT)
     set(multiValueArgs SOURCES ENVIRONMENTS DEPENDENCIES)
-    cmake_parse_arguments(GTEST "" "" "${multiValueArgs}" ${ARGN})
+    cmake_parse_arguments(GTEST "" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
     if(GTEST_INDIVIDUAL)
         # gtest_discover_tests() can't pass a list or a value containing ';' to the tests
@@ -106,9 +107,17 @@ macro(add_gtest test)
         # get an entry. Parameterized instances keep gtest's index (/0) in their names: the value of a
         # parameter without a gtest printer, such as an enum, would be printed as raw bytes. Hitting the
         # discovery timeout fails the build, so allow more than the 5 s default for busy CI runners.
-        gtest_discover_tests(${test} NO_PRETTY_VALUES DISCOVERY_TIMEOUT 60)
+        if(GTEST_TIMEOUT)
+            gtest_discover_tests(${test} NO_PRETTY_VALUES DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT ${GTEST_TIMEOUT})
+        else()
+            gtest_discover_tests(${test} NO_PRETTY_VALUES DISCOVERY_TIMEOUT 60)
+        endif()
     else()
         add_test(NAME ${test} COMMAND ${test})
+
+        if(GTEST_TIMEOUT)
+            set_tests_properties(${test} PROPERTIES TIMEOUT ${GTEST_TIMEOUT})
+        endif()
 
         # Add environment
         if(WIN32)

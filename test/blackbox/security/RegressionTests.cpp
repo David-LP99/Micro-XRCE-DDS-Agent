@@ -16,12 +16,16 @@
 #include <uxr/agent/utils/Conversion.hpp>
 #include <uxr/agent/client/ProxyClient.hpp>
 #include <uxr/agent/replier/Replier.hpp>
+#include <uxr/agent/requester/Requester.hpp>
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
+#include <vector>
 
 namespace eprosima {
 namespace uxr {
@@ -475,6 +479,70 @@ TEST_F(RegressionTests, ReplierRejectsReplyWithoutSampleIdentity)
         EXPECT_NO_THROW(written = replier->write(write_data)) << "throws with size = " << std::to_string(size);
         EXPECT_EQ(24 == size, written);
     }
+}
+
+/*
+ * Deleting a client must stop the reads of its requesters and repliers before their DDS entities are
+ * deleted. Otherwise the read threads keep waiting on entities that were freed.
+ */
+TEST_F(RegressionTests, DeleteClientWhileReadingRequesterAndReplier)
+{
+    dds::xrce::AGENT_Representation agent_representation;
+    auto response = root_.create_client(
+        generate_client_representation(), agent_representation, Middleware::Kind::FASTDDS);
+    ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+    {
+        std::shared_ptr<ProxyClient> client = root_.get_client(client_key_);
+        ASSERT_NE(nullptr, client);
+
+        dds::xrce::ObjectVariant object;
+        dds::xrce::OBJK_PARTICIPANT_Representation participant_representation;
+        participant_representation.domain_id(0);
+        participant_representation.representation().object_reference("default_xrce_participant");
+        object.participant(participant_representation);
+        response = client->create_object(dds::xrce::CreationMode{}, conversion::raw_to_objectprefix(0), object);
+        ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+
+        dds::xrce::REQUESTER_Representation requester_representation;
+        requester_representation.participant_id(conversion::raw_to_objectprefix(0));
+        requester_representation.representation().object_reference("shapetype_requester");
+        object.requester(requester_representation);
+        response = client->create_object(dds::xrce::CreationMode{}, conversion::raw_to_objectprefix(1), object);
+        ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+
+        dds::xrce::REPLIER_Representation replier_representation;
+        replier_representation.participant_id(conversion::raw_to_objectprefix(0));
+        replier_representation.representation().object_reference("shapetype_replier");
+        object.replier(replier_representation);
+        response = client->create_object(dds::xrce::CreationMode{}, conversion::raw_to_objectprefix(2), object);
+        ASSERT_EQ(dds::xrce::STATUS_OK, response.status());
+
+        std::shared_ptr<Requester> requester = std::dynamic_pointer_cast<Requester>(
+            client->get_object(conversion::raw_to_objectid(1, dds::xrce::OBJK_REQUESTER)));
+        ASSERT_NE(nullptr, requester);
+        std::shared_ptr<Replier> replier = std::dynamic_pointer_cast<Replier>(
+            client->get_object(conversion::raw_to_objectid(2, dds::xrce::OBJK_REPLIER)));
+        ASSERT_NE(nullptr, replier);
+
+        // Read without end, as a micro-ROS client does for each service it creates.
+        dds::xrce::DataDeliveryControl delivery_control;
+        delivery_control.max_samples(0xFFFF);
+        delivery_control.max_elapsed_time(0);
+        delivery_control.max_bytes_per_second(0);
+        dds::xrce::READ_DATA_Payload read_data;
+        read_data.read_specification().delivery_control(delivery_control);
+        auto write_fn = [](const WriteFnArgs&, const std::vector<uint8_t>&, std::chrono::milliseconds)
+                {
+                    return true;
+                };
+        WriteFnArgs write_args{};
+        ASSERT_TRUE(requester->read(read_data, write_fn, write_args));
+        ASSERT_TRUE(replier->read(read_data, write_fn, write_args));
+
+        // Let the read threads enter their wait on the DDS entities.
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    EXPECT_EQ(dds::xrce::STATUS_OK, root_.delete_client(client_key_).status());
 }
 
 } // namespace testing
