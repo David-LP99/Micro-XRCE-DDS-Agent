@@ -1384,11 +1384,17 @@ void FastDDSReplier::transport_sample_identity(
 bool FastDDSReplier::write(
         const std::vector<uint8_t>& data)
 {
+    // The reply must start with the SampleIdentity of the request it answers.
+    dds::SampleIdentity sample_identity;
+    if (data.size() < sample_identity.getCdrSerializedSize())
+    {
+        return false;
+    }
+
     fastcdr::FastBuffer fastbuffer{reinterpret_cast<char*>(const_cast<uint8_t*>(data.data())), data.size()};
     fastcdr::Cdr deserializer(fastbuffer, eprosima::fastcdr::Cdr::DEFAULT_ENDIAN,
             eprosima::fastcdr::CdrVersion::XCDRv1);
 
-    dds::SampleIdentity sample_identity;
     sample_identity.deserialize(deserializer);
 
     fastdds::rtps::WriteParams wparams;
