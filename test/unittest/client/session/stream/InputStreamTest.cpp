@@ -482,6 +482,41 @@ TEST_F(ReliableInputStreamTest, UpdateFromHeartbeat)
     ASSERT_TRUE (reliable_stream_.emplace_message(0x0001, buf, sizeof(buf)));
 }
 
+/*
+ * A message that a HEARTBEAT moves the window past must be discarded. Otherwise it stays buffered and, once the
+ * sequence numbers wrap around, it is delivered instead of the new message with its sequence number.
+ */
+TEST_F(ReliableInputStreamTest, HeartbeatDiscardsSkippedMessages)
+{
+    /* A 16-byte message: session ID, stream ID and 'mark' in the rest. */
+    auto emplace = [this](uint16_t seq_num, uint8_t mark)
+            {
+                std::vector<uint8_t> buf(16, mark);
+                buf[0] = 0x81;
+                buf[1] = 0x80;
+                return reliable_stream_.emplace_message(seq_num, buf.data(), buf.size());
+            };
+
+    /* Message 1 is received and a heartbeat skips it. */
+    ASSERT_TRUE(emplace(1, 0xAA));
+    reliable_stream_.update_from_heartbeat(2, 2);
+
+    /* The sequence numbers wrap around. */
+    for (uint16_t seq_num : {0x4000, 0x8000, 0xC000, 0x0000})
+    {
+        reliable_stream_.update_from_heartbeat(seq_num, seq_num);
+    }
+
+    /* The new messages 0 and 1 are delivered. */
+    InputMessagePtr input_message;
+    for (uint16_t seq_num : {0, 1})
+    {
+        ASSERT_TRUE(emplace(seq_num, 0xBB));
+        ASSERT_TRUE(reliable_stream_.pop_message(input_message));
+        EXPECT_EQ(0xBB, input_message->get_buf()[input_message->get_len() - 1]) << "seq_num = " << seq_num;
+    }
+}
+
 TEST_F(ReliableInputStreamTest, FillAcknack)
 {
     uint8_t buf[128] = {0};
