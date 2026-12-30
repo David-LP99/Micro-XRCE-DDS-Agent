@@ -352,6 +352,20 @@ inline void ReliableInputStream::update_from_heartbeat(
     if (last_handled_ + 1 < first_unacked)
     {
         last_handled_ = first_unacked - 1;
+
+        // Discard the messages the window has moved past, they would never be popped.
+        for (auto it = messages_.begin(); it != messages_.end();)
+        {
+            SeqNum seq_num(it->first);
+            if ((seq_num > last_handled_) && (seq_num <= last_handled_ + SeqNum(RELIABLE_STREAM_DEPTH)))
+            {
+                ++it;
+            }
+            else
+            {
+                it = messages_.erase(it);
+            }
+        }
     }
     if (last_announced_ < last_unacked)
     {
